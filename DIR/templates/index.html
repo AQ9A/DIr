@@ -1,0 +1,367 @@
+{% extends "base.html" %}
+
+{% block title %}Directory/File Discovery Tool - Home{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="jumbotron bg-primary text-white p-5 rounded mb-4">
+            <h1 class="display-4">
+                <i class="fas fa-search"></i> Directory/File Discovery Tool
+            </h1>
+            <p class="lead">أداة اكتشاف الملفات والمجلدات المخفية</p>
+            <p>Comprehensive tool for discovering hidden files and directories using gobuster, dirb, and ffuf</p>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Tool Status -->
+    <div class="col-md-6 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-tools"></i> Tool Status</h5>
+            </div>
+            <div class="card-body">
+                {% for tool, available in tools.items() %}
+                <div class="d-flex align-items-center mb-2">
+                    <span class="tool-status {{ 'tool-available' if available else 'tool-unavailable' }}"></span>
+                    <strong>{{ tool }}</strong>
+                    <span class="badge {{ 'bg-success' if available else 'bg-danger' }} ms-2">
+                        {{ 'Available' if available else 'Not Available' }}
+                    </span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Wordlists -->
+    <div class="col-md-6 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-list"></i> Available Wordlists</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    {% for name, path in wordlists.items() %}
+                    <div class="col-12 mb-2">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span><strong>{{ name }}</strong></span>
+                            <span class="wordlist-info">{{ path }}</span>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Scan Form -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-play"></i> Start New Scan</h5>
+            </div>
+            <div class="card-body">
+                <form id="scanForm">
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="target" class="form-label">Target URL *</label>
+                            <input type="url" class="form-control" id="target" name="target" 
+                                   placeholder="https://example.com" required>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="wordlist" class="form-label">Wordlist</label>
+                            <select class="form-select" id="wordlist" name="wordlist">
+                                <option value="">Default (common.txt)</option>
+                                {% for name, path in wordlists.items() %}
+                                <option value="{{ path }}">{{ name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label for="tool" class="form-label">Tool</label>
+                            <select class="form-select" id="tool" name="tool">
+                                <option value="all">All Tools</option>
+                                {% for tool, available in tools.items() %}
+                                {% if available %}
+                                <option value="{{ tool }}">{{ tool }}</option>
+                                {% endif %}
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <label for="threads" class="form-label">Threads</label>
+                            <input type="number" class="form-control" id="threads" name="threads" 
+                                   value="10" min="1" max="100">
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <div class="form-check mt-4">
+                                <input class="form-check-input" type="checkbox" id="comprehensive" name="comprehensive">
+                                <label class="form-check-label" for="comprehensive">
+                                    <strong>Comprehensive Scan</strong><br>
+                                    <small class="text-muted">Use all wordlists (slower but thorough)</small>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <div class="form-check mt-4">
+                                <input class="form-check-input" type="checkbox" id="quick_scan" name="quick_scan">
+                                <label class="form-check-label" for="quick_scan">
+                                    <strong>Quick Scan</strong><br>
+                                    <small class="text-muted">Use small wordlists only (faster)</small>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="col-md-6 mb-3 d-flex align-items-end">
+                            <button type="submit" class="btn btn-primary w-100" id="startScanBtn">
+                                <i class="fas fa-play"></i> Start Scan
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Active Scans -->
+<div class="row mt-4" id="activeScansSection" style="display: none;">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-spinner"></i> Active Scans</h5>
+            </div>
+            <div class="card-body">
+                <div id="activeScansList"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Results -->
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-chart-bar"></i> Recent Results</h5>
+            </div>
+            <div class="card-body">
+                <div id="recentResults"></div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let activeScans = {};
+
+// Handle checkbox interactions
+document.getElementById('comprehensive').addEventListener('change', function() {
+    if (this.checked) {
+        document.getElementById('quick_scan').checked = false;
+    }
+});
+
+document.getElementById('quick_scan').addEventListener('change', function() {
+    if (this.checked) {
+        document.getElementById('comprehensive').checked = false;
+    }
+});
+
+// Start scan
+document.getElementById('scanForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    
+    const formData = new FormData(this);
+    const data = Object.fromEntries(formData);
+    data.comprehensive = document.getElementById('comprehensive').checked;
+    data.quick_scan = document.getElementById('quick_scan').checked;
+    
+    // Prevent both options being selected
+    if (data.comprehensive && data.quick_scan) {
+        alert('Please select either Comprehensive Scan OR Quick Scan, not both!');
+        return;
+    }
+    
+    // Auto-disable the other option when one is selected
+    if (data.comprehensive) {
+        document.getElementById('quick_scan').checked = false;
+    } else if (data.quick_scan) {
+        document.getElementById('comprehensive').checked = false;
+    }
+    
+    // Disable form
+    document.getElementById('startScanBtn').disabled = true;
+    if (data.comprehensive) {
+        document.getElementById('startScanBtn').innerHTML = '<i class="fas fa-spinner fa-spin"></i> Starting Comprehensive Scan...';
+    } else if (data.quick_scan) {
+        document.getElementById('startScanBtn').innerHTML = '<i class="fas fa-spinner fa-spin"></i> Starting Quick Scan...';
+    } else {
+        document.getElementById('startScanBtn').innerHTML = '<i class="fas fa-spinner fa-spin"></i> Starting...';
+    }
+    
+    axios.post('/api/start_scan', data)
+        .then(response => {
+            const scanId = response.data.scan_id;
+            activeScans[scanId] = {
+                id: scanId,
+                target: data.target,
+                tool: data.tool,
+                status: 'starting',
+                progress: 0
+            };
+            
+            updateActiveScansDisplay();
+            startScanPolling(scanId);
+            
+            // Reset form
+            document.getElementById('scanForm').reset();
+            document.getElementById('startScanBtn').disabled = false;
+            document.getElementById('startScanBtn').innerHTML = '<i class="fas fa-play"></i> Start Scan';
+        })
+        .catch(error => {
+            console.error('Error starting scan:', error);
+            alert('Error starting scan: ' + (error.response?.data?.error || error.message));
+            
+            // Reset form
+            document.getElementById('startScanBtn').disabled = false;
+            document.getElementById('startScanBtn').innerHTML = '<i class="fas fa-play"></i> Start Scan';
+        });
+});
+
+function startScanPolling(scanId) {
+    const pollInterval = setInterval(() => {
+        axios.get(`/api/scan_status/${scanId}`)
+            .then(response => {
+                const scan = response.data;
+                activeScans[scanId] = scan;
+                updateActiveScansDisplay();
+                
+                if (scan.status === 'completed' || scan.status === 'failed' || scan.status === 'error') {
+                    clearInterval(pollInterval);
+                    if (scan.status === 'completed') {
+                        loadRecentResults();
+                    }
+                }
+            })
+            .catch(error => {
+                console.error('Error polling scan status:', error);
+                clearInterval(pollInterval);
+            });
+    }, 2000);
+}
+
+function updateActiveScansDisplay() {
+    const activeScansSection = document.getElementById('activeScansSection');
+    const activeScansList = document.getElementById('activeScansList');
+    
+    const activeScansArray = Object.values(activeScans).filter(scan => 
+        scan.status === 'starting' || scan.status === 'running'
+    );
+    
+    if (activeScansArray.length > 0) {
+        activeScansSection.style.display = 'block';
+        
+        activeScansList.innerHTML = activeScansArray.map(scan => `
+            <div class="card scan-card mb-3">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <h6 class="card-title">${scan.target}</h6>
+                            <p class="card-text">
+                                <span class="badge bg-primary">${scan.tool}</span>
+                                <span class="badge bg-secondary">${scan.status}</span>
+                            </p>
+                        </div>
+                        <div class="text-end">
+                            <button class="btn btn-sm btn-outline-danger" onclick="stopScan('${scan.id}')">
+                                <i class="fas fa-stop"></i> Stop
+                            </button>
+                        </div>
+                    </div>
+                    <div class="progress mt-2">
+                        <div class="progress-bar" role="progressbar" style="width: ${scan.progress}%">
+                            ${scan.progress}%
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `).join('');
+    } else {
+        activeScansSection.style.display = 'none';
+    }
+}
+
+function stopScan(scanId) {
+    axios.post(`/api/stop_scan/${scanId}`)
+        .then(response => {
+            if (activeScans[scanId]) {
+                activeScans[scanId].status = 'stopped';
+                updateActiveScansDisplay();
+            }
+        })
+        .catch(error => {
+            console.error('Error stopping scan:', error);
+        });
+}
+
+function loadRecentResults() {
+    axios.get('/api/completed_scans')
+        .then(response => {
+            const results = response.data.slice(0, 5); // Show last 5 results
+            const recentResults = document.getElementById('recentResults');
+            
+            if (results.length > 0) {
+                recentResults.innerHTML = results.map(scan => `
+                    <div class="card scan-card mb-3">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <div>
+                                    <h6 class="card-title">${scan.target}</h6>
+                                    <p class="card-text">
+                                        <span class="badge bg-success">${scan.tool}</span>
+                                        <span class="badge bg-info">${scan.status}</span>
+                                        <small class="text-muted">${new Date(scan.start_time * 1000).toLocaleString()}</small>
+                                    </p>
+                                </div>
+                                <div class="text-end">
+                                    <a href="/scan/${scan.id}" class="btn btn-sm btn-primary">
+                                        <i class="fas fa-eye"></i> View
+                                    </a>
+                                    <button class="btn btn-sm btn-outline-success" onclick="downloadResults('${scan.id}')">
+                                        <i class="fas fa-download"></i> Download
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `).join('');
+            } else {
+                recentResults.innerHTML = '<p class="text-muted">No completed scans yet.</p>';
+            }
+        })
+        .catch(error => {
+            console.error('Error loading recent results:', error);
+        });
+}
+
+function downloadResults(scanId) {
+    window.open(`/api/download_results/${scanId}`, '_blank');
+}
+
+// Load recent results on page load
+loadRecentResults();
+
+// Update active scans every 5 seconds
+setInterval(updateActiveScansDisplay, 5000);
+</script>
+{% endblock %}

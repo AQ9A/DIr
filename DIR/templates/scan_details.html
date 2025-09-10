@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+
+{% block title %}Scan Details - {{ scan_id }}{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h2><i class="fas fa-search"></i> Scan Details</h2>
+            <div>
+                <button class="btn btn-primary" onclick="downloadResults()">
+                    <i class="fas fa-download"></i> Download Results
+                </button>
+                <a href="/" class="btn btn-secondary">
+                    <i class="fas fa-arrow-left"></i> Back to Home
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Scan Info -->
+    <div class="col-md-6 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-info-circle"></i> Scan Information</h5>
+            </div>
+            <div class="card-body">
+                <table class="table table-sm">
+                    <tr>
+                        <td><strong>Target:</strong></td>
+                        <td id="scanTarget">{{ results.scan_info.target }}</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Tool:</strong></td>
+                        <td id="scanTool">{{ results.scan_info.tool }}</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Wordlist:</strong></td>
+                        <td id="scanWordlist">{{ results.scan_info.wordlist or 'Default' }}</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Threads:</strong></td>
+                        <td id="scanThreads">{{ results.scan_info.threads }}</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Status:</strong></td>
+                        <td>
+                            <span class="badge bg-success" id="scanStatus">{{ results.scan_info.status }}</span>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td><strong>Start Time:</strong></td>
+                        <td id="scanStartTime">{{ results.scan_info.start_time | int | timestamp }}</td>
+                    </tr>
+                    <tr>
+                        <td><strong>End Time:</strong></td>
+                        <td id="scanEndTime">{{ results.end_time | int | timestamp }}</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Duration:</strong></td>
+                        <td id="scanDuration">{{ (results.end_time - results.scan_info.start_time) | round(2) }} seconds</td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary -->
+    <div class="col-md-6 mb-4">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-chart-pie"></i> Summary</h5>
+            </div>
+            <div class="card-body">
+                <div id="summaryContent">
+                    <div class="row text-center">
+                        <div class="col-6">
+                            <div class="card bg-primary text-white">
+                                <div class="card-body">
+                                    <h3 id="totalDiscovered">{{ results.summary.total_discovered if results.summary else 0 }}</h3>
+                                    <p>Total Discovered</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="card bg-info text-white">
+                                <div class="card-body">
+                                    <h3 id="toolsUsed">{{ results.summary.tools_used | length if results.summary else 0 }}</h3>
+                                    <p>Tools Used</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Results by Tool -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-list"></i> Results by Tool</h5>
+            </div>
+            <div class="card-body">
+                <ul class="nav nav-tabs" id="toolTabs" role="tablist">
+                    {% if results.detailed_results %}
+                        {% for tool, result in results.detailed_results.items() %}
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link {{ 'active' if loop.first }}" id="{{ tool }}-tab" 
+                                    data-bs-toggle="tab" data-bs-target="#{{ tool }}" type="button" role="tab">
+                                {{ tool }} 
+                                <span class="badge bg-secondary ms-2">{{ result.discovered | length if result.discovered else 0 }}</span>
+                            </button>
+                        </li>
+                        {% endfor %}
+                    {% else %}
+                        <li class="nav-item">
+                            <span class="nav-link text-muted">No detailed results available</span>
+                        </li>
+                    {% endif %}
+                </ul>
+                
+                <div class="tab-content" id="toolTabsContent">
+                    {% if results.detailed_results %}
+                        {% for tool, result in results.detailed_results.items() %}
+                        <div class="tab-pane fade {{ 'show active' if loop.first }}" id="{{ tool }}" role="tabpanel">
+                            <div class="mt-3">
+                                {% if result.discovered %}
+                                <div class="table-responsive">
+                                    <table class="table table-striped table-sm results-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Path</th>
+                                                <th>Status</th>
+                                                <th>Size</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for item in result.discovered %}
+                                            <tr>
+                                                <td>
+                                                    <code>{{ item }}</code>
+                                                    <button class="btn btn-sm btn-outline-primary ms-2" 
+                                                            onclick="copyToClipboard('{{ item }}')">
+                                                        <i class="fas fa-copy"></i>
+                                                    </button>
+                                                </td>
+                                                <td>
+                                                    {% if 'Status:' in item %}
+                                                        {% set status = item.split('Status:')[1].split()[0] if 'Status:' in item else 'Unknown' %}
+                                                        <span class="badge bg-success">{{ status }}</span>
+                                                    {% else %}
+                                                        <span class="badge bg-info">Found</span>
+                                                    {% endif %}
+                                                </td>
+                                                <td>
+                                                    {% if 'SIZE:' in item %}
+                                                        {{ item.split('SIZE:')[1].split()[0] if 'SIZE:' in item else 'Unknown' }}
+                                                    {% else %}
+                                                        -
+                                                    {% endif %}
+                                                </td>
+                                            </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                {% else %}
+                                <div class="alert alert-info">
+                                    <i class="fas fa-info-circle"></i> No results found for this tool.
+                                </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="tab-pane fade show active">
+                            <div class="alert alert-warning">
+                                <i class="fas fa-exclamation-triangle"></i> No detailed results available.
+                            </div>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- All Discovered Paths -->
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-list-alt"></i> All Discovered Paths</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <input type="text" class="form-control" id="searchPaths" placeholder="Search paths...">
+                </div>
+                <div id="allPathsList">
+                    {% if results.summary and results.summary.all_discovered %}
+                    {% for path in results.summary.all_discovered %}
+                    <div class="path-item mb-2 p-2 border rounded">
+                        <code>{{ path }}</code>
+                        <button class="btn btn-sm btn-outline-primary ms-2" 
+                                onclick="copyToClipboard('{{ path }}')">
+                            <i class="fas fa-copy"></i>
+                        </button>
+                        <button class="btn btn-sm btn-outline-success ms-1" 
+                                onclick="openPath('{{ results.scan_info.target }}/{{ path }}')">
+                            <i class="fas fa-external-link-alt"></i>
+                        </button>
+                    </div>
+                    {% endfor %}
+                    {% else %}
+                    <div class="alert alert-info">
+                        <i class="fas fa-info-circle"></i> No paths discovered.
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function downloadResults() {
+    window.open(`/api/download_results/{{ scan_id }}`, '_blank');
+}
+
+function copyToClipboard(text) {
+    navigator.clipboard.writeText(text).then(() => {
+        // Show temporary success message
+        const button = event.target.closest('button');
+        const originalHTML = button.innerHTML;
+        button.innerHTML = '<i class="fas fa-check"></i>';
+        button.classList.remove('btn-outline-primary');
+        button.classList.add('btn-success');
+        
+        setTimeout(() => {
+            button.innerHTML = originalHTML;
+            button.classList.remove('btn-success');
+            button.classList.add('btn-outline-primary');
+        }, 1000);
+    }).catch(err => {
+        console.error('Failed to copy: ', err);
+        alert('Failed to copy to clipboard');
+    });
+}
+
+function openPath(url) {
+    window.open(url, '_blank');
+}
+
+// Search functionality
+document.getElementById('searchPaths').addEventListener('input', function() {
+    const searchTerm = this.value.toLowerCase();
+    const pathItems = document.querySelectorAll('.path-item');
+    
+    pathItems.forEach(item => {
+        const pathText = item.textContent.toLowerCase();
+        if (pathText.includes(searchTerm)) {
+            item.style.display = 'block';
+        } else {
+            item.style.display = 'none';
+        }
+    });
+});
+
+// Format timestamps
+document.addEventListener('DOMContentLoaded', function() {
+    // This would be handled by the template engine in a real implementation
+    console.log('Scan details page loaded');
+});
+</script>
+{% endblock %}

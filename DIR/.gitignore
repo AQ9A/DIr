@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+discovery_results/
+comprehensive_results/
+*.json
+*.log

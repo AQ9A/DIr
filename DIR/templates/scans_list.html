@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+
+{% block title %}All Scans - Directory/File Discovery Tool{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h2><i class="fas fa-list"></i> All Scans</h2>
+            <div>
+                <button class="btn btn-primary" onclick="refreshScans()">
+                    <i class="fas fa-sync"></i> Refresh
+                </button>
+                <a href="/" class="btn btn-secondary">
+                    <i class="fas fa-plus"></i> New Scan
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Active Scans -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-spinner"></i> Active Scans</h5>
+            </div>
+            <div class="card-body">
+                <div id="activeScansList">
+                    <div class="text-center">
+                        <div class="spinner-border" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Completed Scans -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5><i class="fas fa-check-circle"></i> Completed Scans</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <input type="text" class="form-control" id="searchCompleted" placeholder="Search completed scans...">
+                        </div>
+                        <div class="col-md-6">
+                            <select class="form-select" id="filterTool">
+                                <option value="">All Tools</option>
+                                <option value="gobuster">gobuster</option>
+                                <option value="dirb">dirb</option>
+                                <option value="ffuf">ffuf</option>
+                                <option value="all">All Tools</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div id="completedScansList">
+                    <div class="text-center">
+                        <div class="spinner-border" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let allScans = [];
+
+function refreshScans() {
+    loadActiveScans();
+    loadCompletedScans();
+}
+
+function loadActiveScans() {
+    axios.get('/api/active_scans')
+        .then(response => {
+            const activeScans = response.data;
+            const activeScansList = document.getElementById('activeScansList');
+            
+            if (activeScans.length > 0) {
+                activeScansList.innerHTML = activeScans.map(scan => `
+                    <div class="card scan-card mb-3">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <div>
+                                    <h6 class="card-title">${scan.target}</h6>
+                                    <p class="card-text">
+                                        <span class="badge bg-primary">${scan.tool}</span>
+                                        <span class="badge bg-warning">${scan.status}</span>
+                                        <small class="text-muted">Started: ${new Date(scan.start_time * 1000).toLocaleString()}</small>
+                                    </p>
+                                </div>
+                                <div class="text-end">
+                                    <button class="btn btn-sm btn-outline-danger" onclick="stopScan('${scan.id}')">
+                                        <i class="fas fa-stop"></i> Stop
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="progress mt-2">
+                                <div class="progress-bar" role="progressbar" style="width: ${scan.progress}%">
+                                    ${scan.progress}%
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `).join('');
+            } else {
+                activeScansList.innerHTML = '<p class="text-muted">No active scans.</p>';
+            }
+        })
+        .catch(error => {
+            console.error('Error loading active scans:', error);
+            document.getElementById('activeScansList').innerHTML = 
+                '<div class="alert alert-danger">Error loading active scans.</div>';
+        });
+}
+
+function loadCompletedScans() {
+    axios.get('/api/completed_scans')
+        .then(response => {
+            allScans = response.data;
+            displayCompletedScans();
+        })
+        .catch(error => {
+            console.error('Error loading completed scans:', error);
+            document.getElementById('completedScansList').innerHTML = 
+                '<div class="alert alert-danger">Error loading completed scans.</div>';
+        });
+}
+
+function displayCompletedScans() {
+    const searchTerm = document.getElementById('searchCompleted').value.toLowerCase();
+    const filterTool = document.getElementById('filterTool').value;
+    
+    let filteredScans = allScans.filter(scan => {
+        const matchesSearch = scan.target.toLowerCase().includes(searchTerm);
+        const matchesTool = !filterTool || scan.tool === filterTool;
+        return matchesSearch && matchesTool;
+    });
+    
+    const completedScansList = document.getElementById('completedScansList');
+    
+    if (filteredScans.length > 0) {
+        completedScansList.innerHTML = filteredScans.map(scan => `
+            <div class="card scan-card mb-3">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <h6 class="card-title">${scan.target}</h6>
+                            <p class="card-text">
+                                <span class="badge bg-primary">${scan.tool}</span>
+                                <span class="badge bg-success">${scan.status}</span>
+                                <small class="text-muted">
+                                    Started: ${new Date(scan.start_time * 1000).toLocaleString()}
+                                </small>
+                            </p>
+                        </div>
+                        <div class="text-end">
+                            <a href="/scan/${scan.id}" class="btn btn-sm btn-primary">
+                                <i class="fas fa-eye"></i> View
+                            </a>
+                            <button class="btn btn-sm btn-outline-success" onclick="downloadResults('${scan.id}')">
+                                <i class="fas fa-download"></i> Download
+                            </button>
+                            <button class="btn btn-sm btn-outline-danger" onclick="deleteScan('${scan.id}')">
+                                <i class="fas fa-trash"></i> Delete
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `).join('');
+    } else {
+        completedScansList.innerHTML = '<p class="text-muted">No completed scans found.</p>';
+    }
+}
+
+function stopScan(scanId) {
+    if (confirm('Are you sure you want to stop this scan?')) {
+        axios.post(`/api/stop_scan/${scanId}`)
+            .then(response => {
+                loadActiveScans();
+            })
+            .catch(error => {
+                console.error('Error stopping scan:', error);
+                alert('Error stopping scan');
+            });
+    }
+}
+
+function downloadResults(scanId) {
+    window.open(`/api/download_results/${scanId}`, '_blank');
+}
+
+function deleteScan(scanId) {
+    if (confirm('Are you sure you want to delete this scan? This action cannot be undone.')) {
+        axios.delete(`/api/delete_scan/${scanId}`)
+            .then(response => {
+                loadCompletedScans();
+            })
+            .catch(error => {
+                console.error('Error deleting scan:', error);
+                alert('Error deleting scan');
+            });
+    }
+}
+
+// Event listeners
+document.getElementById('searchCompleted').addEventListener('input', displayCompletedScans);
+document.getElementById('filterTool').addEventListener('change', displayCompletedScans);
+
+// Load scans on page load
+document.addEventListener('DOMContentLoaded', function() {
+    refreshScans();
+    
+    // Auto-refresh every 30 seconds
+    setInterval(refreshScans, 30000);
+});
+</script>
+{% endblock %}
